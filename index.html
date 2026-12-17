@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fundos de fluido</title>
+<meta name="description" content="Ferramenta para criar fundos animados de fluido, tinta e tie-dye para projeção. A pessoa escolhe as cores, a quantidade de cada uma, o desenho, a velocidade e o relevo, vê o fluido ao vivo, abre em tela cheia e grava um loop em vídeo. Visual escuro e neutro com o fluido em destaque. Também: motion background, worship loop, gerador de gradiente líquido.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1a1a1b;--up:#262627;--line:#3b3b3d;--ink:#f3f2f0;--dim:#aeadab}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:20px;font-weight:600;margin:0;line-height:1.1}
+h2{font-size:15px;font-weight:600;margin:0}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--up);padding:8px 14px;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+button[aria-pressed=true]{background:var(--ink);color:#1a1a1b;border-color:var(--ink);font-weight:600}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-columns:minmax(0,1fr)}
+#stage{position:sticky;top:0;z-index:2;aspect-ratio:16/9;background:#000;overflow:hidden}
+#stage canvas{display:block;width:100%;height:100%}
+#stage .sobre{position:absolute;right:10px;bottom:10px;display:flex;gap:8px}
+#stage .sobre button{background:#0009;border-color:#fff3;color:#fff}
+#stage.cheia{position:fixed;inset:0;z-index:9;aspect-ratio:auto;width:100%;height:100%}
+#stage.cheia .sobre{opacity:0;pointer-events:none;transition:opacity .3s}
+#stage.cheia.mexeu .sobre{opacity:1;pointer-events:auto}
+#stage.cheia:not(.mexeu){cursor:none}
+#stage #proj[aria-pressed=true]{background:#fff;color:#1a1a1b}
+@media(max-width:819px){#proj{display:none}}
+body.saida{background:#000;overflow:hidden}
+body.saida #painel,body.saida .sobre,body.saida #aviso{display:none}
+#dica{position:absolute;inset:auto 0 8%;margin:auto;width:fit-content;max-width:90%;background:#000b;color:#fff;padding:12px 20px;border-radius:10px;font-size:18px;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}
+#stage.mexeu #dica{opacity:1}
+:fullscreen #dica{display:none}
+#aviso{position:absolute;left:10px;top:10px;margin:0;background:#000b;color:#fff;padding:6px 12px;border-radius:8px;font-size:14px}
+#painel{padding:18px 16px 40px;display:grid;gap:26px;align-content:start}
+#painel section{display:grid;gap:12px}
+@media(min-width:820px){
+ #app{height:100%;grid-template-columns:minmax(0,1fr) 360px}
+ #stage{position:relative;aspect-ratio:auto;height:100%}
+ #painel{height:100%;overflow-y:auto;padding:22px 20px 40px}
+}
+</style>
+<div id="app">
+<div id="stage">
+ <canvas id="tela" aria-label="Fluido animado com as cores escolhidas"></canvas>
+ <p id="aviso" role="status" hidden></p>
+ <p id="dica" hidden>Arraste esta janela para o projetor e clique para abrir em tela cheia</p>
+ <div class="sobre"><button id="proj">Abrir no projetor</button><button id="tocar">Pausar</button><button id="cheia">Tela cheia</button></div>
+</div>
+
+<main id="painel">
+<style>
+.cab{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.cab div{display:flex;gap:8px}
+#tiras{display:flex;height:84px;border-radius:12px;overflow:hidden}
+#tiras button{border:0;border-radius:0;padding:0;min-width:34px;height:100%;position:relative}
+#tiras button[aria-pressed=true]::after{content:"";position:absolute;left:50%;bottom:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #000a}
+#editor{display:grid;gap:12px}
+#sv{position:relative;height:150px;border-radius:12px;touch-action:none;cursor:crosshair;background:linear-gradient(#0000,#000),linear-gradient(90deg,#fff,#fff0),var(--h,#f00)}
+#sv i{position:absolute;width:26px;height:26px;margin:-13px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #000;pointer-events:none}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--ink);border:0}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--ink);border:0}
+#matiz::-webkit-slider-runnable-track{height:22px;border-radius:11px;background:linear-gradient(90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+#matiz::-moz-range-track{height:22px;border-radius:11px;background:linear-gradient(90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+#matiz::-webkit-slider-thumb{margin-top:-2px;width:26px;height:26px;box-shadow:0 0 0 2px #000}
+.lin{display:grid;grid-template-columns:104px minmax(0,1fr) 46px;align-items:center;gap:10px}
+.lin output{text-align:right;color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums}
+.hex{display:flex;gap:8px}
+.hex input{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#111;padding:8px 12px}
+.hex input.ruim{border-color:#ff7a6b}
+</style>
+<section>
+ <div class="cab"><h1>Cores do fluido</h1><div><button id="desfaz" disabled>Desfazer</button></div></div>
+ <div id="tiras" role="group" aria-label="Toque numa cor para editar"></div>
+ <div id="editor">
+  <div id="sv" role="application" tabindex="0" aria-label="Saturação e claridade: use as setas"><i id="svp"></i></div>
+  <input type="range" id="matiz" min="0" max="360" aria-label="Matiz">
+  <div class="hex"><input id="hex" maxlength="7" aria-label="Cor em hexadecimal" autocomplete="off" spellcheck="false"><button id="tira">Remover</button><button id="mais">Nova cor</button></div>
+  <label class="lin"><span>Quantidade</span><input type="range" id="qtd" min="10" max="100"><output id="qtdV"></output></label>
+ </div>
+</section>
+
+<style>
+#climas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#climas button{padding:0 0 8px;overflow:hidden;font-size:14px;display:grid;gap:7px}
+#climas span{height:34px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dois{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#salvar{grid-column:1/-1;background:var(--ink);color:#1a1a1b;font-weight:600}
+.nota{margin:0;color:var(--dim);font-size:14px}
+#receita{width:100%;min-height:90px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:14px/1.4 ui-monospace,monospace}
+</style>
+<section>
+ <div class="cab"><h2>Paletas prontas</h2><div><button id="sorteia">Sortear</button><button id="guarda">Guardar</button></div></div>
+ <div id="climas"></div>
+ <button id="apaga" hidden>Apagar esta paleta guardada</button>
+</section>
+<section>
+ <h2>Desenho</h2>
+ <div class="seg" id="modos" role="group" aria-label="Desenho"><button data-m="0">Tinta</button><button data-m="1">Nuvem</button><button data-m="2">Tie-dye</button></div>
+ <div id="ajustes"></div>
+ <p class="nota">Loop mais longo deixa o movimento mais lento.</p>
+ <button id="forma">Outro formato</button>
+</section>
+<section>
+ <h2>Levar para a projeção</h2>
+ <div class="dois"><button id="grava">Gravar loop</button><button id="copia">Copiar receita</button><button id="salvar" hidden>Salvar vídeo</button></div>
+ <textarea id="receita" readonly hidden aria-label="Receita do fundo"></textarea>
+ <p class="nota" id="notaGrava">Grava uma volta inteira em 1920×1080, que emenda sem corte. Leva o tempo do loop; deixe a página aberta.</p>
+</section>
+</main>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const PRONTAS=[
+ ['Tie-dye',['#ff3d8b','#ff9a1f','#ffe14a','#16c7c0','#5a39e0']],
+ ['Mar',['#04121f','#0b3b5c','#0f8a94','#7fd6cf']],
+ ['Saudade',['#141233','#3c3b8f','#8c6bb8','#e0a3b5']],
+ ['Crise',['#16060d','#5a0f24','#b0322f','#e07a3a']],
+ ['Tempestade',['#05070d','#1a2340','#3f5478','#9fb4cf']],
+ ['Presépio',['#1d0f08','#6b3413','#c9812b','#f4cf7a']]];
+const AJ=[['mistura','Mistura',0,100,v=>v],['tamanho','Tamanho',0,100,v=>v],['borda','Contorno',0,100,v=>v],['relevo','Relevo',0,100,v=>v],['brilho','Brilho',20,100,v=>v+'%'],['loop','Loop',10,90,v=>v+' s']];
+const monta=cs=>cs.map(h=>({h,q:55}));
+const inicial={cores:monta(PRONTAS[0][1]),modo:0,mistura:55,tamanho:45,borda:60,relevo:30,brilho:100,loop:40,forma:3};
+const clona=o=>JSON.parse(JSON.stringify(o));
+const valeHex=h=>/^#[0-9a-f]{6}$/i.test(h);
+function limpa(o){ // aceita só o que é válido (memória do navegador, receita antiga)
+  const s=clona(inicial); if(!o||typeof o!=='object')return s;
+  const cs=(Array.isArray(o.cores)?o.cores:[]).filter(c=>c&&valeHex(c.h)).slice(0,6).map(c=>({h:c.h.toLowerCase(),q:Math.min(100,Math.max(10,+c.q||55))}));
+  if(cs.length>1)s.cores=cs;
+  for(const [k,,a,b] of AJ)if(Number.isFinite(o[k]))s[k]=Math.min(b,Math.max(a,o[k]));
+  if([0,1,2].includes(o.modo))s.modo=o.modo;
+  if(Number.isFinite(o.forma))s.forma=o.forma%100;
+  return s;
+}
+const ler=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const SAIDA=location.hash==='#projetor'; // esta janela é a do projetor: só mostra, quem manda é a outra
+const por=(k,v)=>{if(!SAIDA)try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let S=limpa(ler('fluido',null)), minhas=ler('fluido-paletas',[]).filter(p=>Array.isArray(p)&&p.every(c=>valeHex(c.h))), sel=0, hist=[], hsv=[0,0,0];
+
+/* ---------- cor ---------- */
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const hx=a=>'#'+a.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+function paraHsv(h){const [r,g,b]=rgb(h).map(v=>v/255),M=Math.max(r,g,b),d=M-Math.min(r,g,b);let a=0;
+ if(d)a=M===r?((g-b)/d+6)%6:M===g?(b-r)/d+2:(r-g)/d+4;return[a*60,M?d/M:0,M]}
+function deHsv(h,s,v){const f=n=>{const k=(n+h/60)%6;return 255*(v-v*s*Math.max(0,Math.min(k,4-k,1)))};return hx([f(5),f(3),f(1)])}
+function oklab(h){const [r,g,b]=rgb(h).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});
+ const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+ return[.2104542553*l+.793617785*m-.0040720468*s,1.9779984951*l-2.428592205*m+.4505937099*s,.0259040371*l+.7827717662*m-.808675766*s]}
+
+/* ---------- fluido ---------- */
+const VS=`#version 300 es
+in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
+const FS=`#version 300 es
+precision highp float;
+uniform vec2 R;uniform float T,mist,zoom,borda,relevo,brilho,forma;uniform int modo,n;uniform vec3 C[6];uniform float Q[6];
+out vec4 o;
+const float TAU=6.2831853;
+vec2 flui(vec2 p,float w,int passos,float cresce){
+  float f=1.;
+  for(int j=0;j<14;j++){ if(j>=passos)break;
+    float k=float(j),a=k*2.39996+forma*1.7;
+    vec2 d=vec2(cos(a),sin(a));
+    float volta=(j%3==1)?-1.:1.;
+    p+=vec2(-d.y,d.x)*w*sin(dot(p,d)*f+volta*T+k*1.9+forma*(1.+k*.37))/f;
+    f*=cresce;
+  }
+  return p;
+}
+float campo(vec2 p,int i){
+  float k=float(i),a=k*1.2566+forma,b=a+1.9+k*.3;
+  return sin(dot(p,vec2(cos(a),sin(a)))*1.15+k*2.1)+sin(dot(p,vec2(cos(b),sin(b)))*1.55+k*4.3+T*((i%2==0)?1.:-1.))*.75;
+}
+void main(){
+  vec2 u=(gl_FragCoord.xy-.5*R)/R.y, p=u*zoom; float luz=0.; vec2 q; float f[6];
+  float nf=float(n);
+  if(modo==2){
+    q=flui(p*.8,mist*.55,7,1.28)/.8;
+    float r=length(q)/zoom, th=atan(q.y,q.x);
+    float giro=2.*th-5.5*log(r+.12)-T;
+    float prega=sin(th*22.+6.*sin(r*9.+forma)+9.*r)*.5+sin(th*41.-r*31.)*.3+sin(r*46.+3.*sin(th*7.))*.35;
+    for(int i=0;i<n;i++){
+      float fase=giro-TAU*float(i)/nf;
+      f[i]=1.5*cos(fase+.28*prega)+.3*campo(q*1.6,i);
+    }
+    luz=prega*.35*smoothstep(0.,.12,r);
+  }else{
+    q=modo==0?flui(p,mist,14,1.13):flui(p*.62,mist*.72,7,1.2);
+    for(int i=0;i<n;i++)f[i]=campo(q*(modo==0?1.:.85),i);
+    float c=sin(q.x*1.7+q.y*1.1+forma)+.6*sin(q.y*2.9-q.x*.8+T);
+    float fio=1.-abs(c)/1.6;
+    luz=modo==0?(pow(max(fio,0.),5.)*1.1-.32):(c*.28);
+  }
+  float s=0.;vec3 L=vec3(0.);
+  for(int i=0;i<n;i++){float w=Q[i]*exp(borda*f[i]);s+=w;L+=w*C[i];}
+  L/=s;
+  L.x=L.x*(1.+relevo*luz*.42)+max(luz,0.)*relevo*.035;
+  L.yz*=1.+relevo*luz*-.12;
+  float l=L.x+.3963377774*L.y+.2158037573*L.z,m=L.x-.1055613458*L.y-.0638541728*L.z,z=L.x-.0894841775*L.y-1.291485548*L.z;
+  l=l*l*l;m=m*m*m;z=z*z*z;
+  vec3 c=vec3(4.0767416621*l-3.3077115913*m+.2309699292*z,-1.2684380046*l+2.6097574011*m-.3413193965*z,-.0041960863*l-.7034186147*m+1.707614701*z);
+  c=clamp(c*brilho,0.,1.);
+  c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
+  float g=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  o=vec4(c+(g-.5)/170.,1.);
+}`;
+const tela=$('tela'),gl=tela.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true});
+let U=null;
+function ligar(){
+  const pr=gl.createProgram();
+  for(const [t,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)&&!gl.isContextLost())throw Error(gl.getShaderInfoLog(s));gl.attachShader(pr,s)}
+  gl.bindAttribLocation(pr,0,'a');gl.linkProgram(pr);gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  U=n=>gl.getUniformLocation(pr,n);const c={};const g=U;U=n=>c[n]??=g(n);
+}
+let vista=null, volta=.12, tocando=!matchMedia('(prefers-reduced-motion:reduce)').matches, escala=1, gravando=null;
+const passo=(a,b,k)=>a+(b-a)*k;
+function alvo(){const c=S.cores;return{n:c.length,C:c.flatMap(x=>oklab(x.h)),Q:c.map(x=>(x.q/55)**2),a:[S.mistura,S.tamanho,S.borda,S.relevo,S.brilho]}}
+function pinta(){
+  const a=alvo();
+  if(!vista||vista.n!==a.n||gravando)vista=a; // muda suave, sem pulo na projeção
+  else for(const k of['C','Q','a'])vista[k]=vista[k].map((v,i)=>passo(v,a[k][i],.18));
+  const [mi,ta,bo,re,br]=vista.a;
+  gl.viewport(0,0,tela.width,tela.height);
+  gl.uniform2f(U('R'),tela.width,tela.height);
+  gl.uniform1f(U('T'),volta%1*Math.PI*2);
+  gl.uniform1f(U('mist'),.15+mi/100*1.15);gl.uniform1f(U('zoom'),8.2-ta/100*6.4);
+  gl.uniform1f(U('borda'),.9*Math.pow(14,bo/100));gl.uniform1f(U('relevo'),re/100*1.6);gl.uniform1f(U('brilho'),Math.pow(br/100,1.8));
+  gl.uniform1f(U('forma'),S.forma);gl.uniform1i(U('modo'),S.modo);gl.uniform1i(U('n'),vista.n);
+  const C=new Float32Array(18),Q=new Float32Array(6);C.set(vista.C);Q.set(vista.Q);
+  gl.uniform3fv(U('C[0]'),C);gl.uniform1fv(U('Q[0]'),Q);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+function medir(){
+  if(gravando)return;
+  const r=tela.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2),k=Math.min(1,1080/(r.height*d||1))*escala*(!SAIDA&&projAberto()?.6:1); // com projetor, a prévia economiza a placa de vídeo
+  const w=Math.max(2,Math.round(r.width*d*k)),h=Math.max(2,Math.round(r.height*d*k));
+  if(tela.width!==w||tela.height!==h){tela.width=w;tela.height=h}
+}
+let antes=0,lento=0,bom=0;
+function quadro(t){
+  requestAnimationFrame(quadro);
+  const dt=Math.min(.1,(t-antes)/1000);antes=t;
+  if(gl.isContextLost())return;
+  if(gravando)volta=gravando.v0+Math.min(1,(t-gravando.t0)/1000/S.loop);
+  else if(tocando){volta=(volta+dt/S.loop)%1;
+    if(dt>.03){lento++;bom=0}else{bom++;lento=Math.max(0,lento-.5)} // aparelho fraco: menos pixels, mesma fluidez
+    if(lento>25&&escala>.4){escala*=.82;lento=0;bom=0}}
+  medir();pinta();
+  if(gravando&&t-gravando.t0>=S.loop*1000)gravando.fim();
+}
+if(gl){ligar();
+  tela.addEventListener('webglcontextlost',e=>e.preventDefault());
+  tela.addEventListener('webglcontextrestored',ligar);
+  requestAnimationFrame(quadro)}
+else avisar('Este navegador não abre WebGL 2, que o fluido precisa.',true);
+
+/* ---------- painel ---------- */
+let tAviso;
+function avisar(t,fica){$('aviso').textContent=t;$('aviso').hidden=false;clearTimeout(tAviso);if(!fica)tAviso=setTimeout(()=>$('aviso').hidden=true,3500)}
+let ultimaChave='';
+function marca(chave){ // um passo de desfazer por gesto
+  if(chave&&chave===ultimaChave)return;ultimaChave=chave;hist.push(clona(S));if(hist.length>60)hist.shift();$('desfaz').disabled=false}
+addEventListener('pointerup',()=>ultimaChave='');addEventListener('keyup',()=>ultimaChave='');
+function pegaCor(){hsv=paraHsv(S.cores[sel].h)}
+function tiras(){$('tiras').innerHTML=S.cores.map((c,i)=>`<button data-i="${i}" aria-label="Cor ${i+1}, ${c.h}" aria-pressed="${i===sel}" style="background:${c.h};flex:${c.q} 1 0"></button>`).join('')}
+function mostra(){
+  tiras();
+  const c=S.cores[sel];
+  $('sv').style.setProperty('--h',deHsv(hsv[0],1,1));$('svp').style.left=hsv[1]*100+'%';$('svp').style.top=(1-hsv[2])*100+'%';$('svp').style.background=c.h;
+  $('matiz').value=hsv[0];if(document.activeElement!==$('hex'))$('hex').value=c.h;$('hex').classList.remove('ruim');
+  $('qtd').value=c.q;$('qtdV').textContent=c.q;
+  $('tira').disabled=S.cores.length<=2;$('mais').disabled=S.cores.length>=6;
+  for(const b of $('modos').children)b.setAttribute('aria-pressed',+b.dataset.m===S.modo);
+  for(const [k,,,,f] of AJ){$('a-'+k).value=S[k];$('v-'+k).textContent=f(S[k])}
+  por('fluido',S);manda();
+}
+function paletas(){
+  const igual=cs=>cs.length===S.cores.length&&cs.every((h,i)=>h===S.cores[i].h);
+  const todas=[...PRONTAS.map(([n,c])=>[n,c]),...minhas.map((p,i)=>['Minha '+(i+1),p.map(c=>c.h)])];
+  $('climas').innerHTML=todas.map(([n,c],i)=>`<button data-i="${i}" aria-pressed="${igual(c)}"><span style="background:linear-gradient(90deg,${c.join(',')})"></span>${n}</button>`).join('');
+  const m=minhas.findIndex(p=>igual(p.map(c=>c.h)));$('apaga').hidden=m<0;$('apaga').dataset.i=m;
+}
+const tudo=()=>{sel=Math.min(sel,S.cores.length-1);pegaCor();mostra();paletas()};
+$('ajustes').innerHTML=AJ.map(([k,n,a,b])=>`<label class="lin"><span>${n}</span><input type="range" id="a-${k}" min="${a}" max="${b}"><output id="v-${k}"></output></label>`).join('');
+for(const [k] of AJ)$('a-'+k).oninput=e=>{marca('a'+k);S[k]=+e.target.value;mostra()};
+$('tiras').onclick=e=>{const b=e.target.closest('button');if(b){sel=+b.dataset.i;pegaCor();mostra();$('tiras').children[sel].focus()}};
+const usaHsv=()=>{S.cores[sel].h=deHsv(...hsv);mostra();paletas()};
+const noSv=e=>{const r=$('sv').getBoundingClientRect(),l=v=>Math.min(1,Math.max(0,v));hsv[1]=l((e.clientX-r.left)/r.width);hsv[2]=1-l((e.clientY-r.top)/r.height);usaHsv()};
+$('sv').onpointerdown=e=>{marca('sv');$('sv').setPointerCapture(e.pointerId);noSv(e)};
+$('sv').onpointermove=e=>{if($('sv').hasPointerCapture(e.pointerId))noSv(e)};
+$('sv').onkeydown=e=>{const d={ArrowLeft:[1,-.02],ArrowRight:[1,.02],ArrowUp:[2,.02],ArrowDown:[2,-.02]}[e.key];if(!d)return;e.preventDefault();marca('svk');hsv[d[0]]=Math.min(1,Math.max(0,hsv[d[0]]+d[1]));usaHsv()};
+$('matiz').oninput=e=>{marca('m');hsv[0]=+e.target.value%360;if(hsv[1]<.05)hsv[1]=.7;if(hsv[2]<.05)hsv[2]=.6;usaHsv()};
+$('hex').oninput=e=>{let v=e.target.value.trim();if(v[0]!=='#')v='#'+v;const ok=valeHex(v);if(ok){marca('hex');S.cores[sel].h=v.toLowerCase();pegaCor();mostra();paletas()}$('hex').classList.toggle('ruim',!ok)};
+$('hex').onblur=()=>mostra();
+$('qtd').oninput=e=>{marca('q');S.cores[sel].q=+e.target.value;mostra()};
+$('tira').onclick=()=>{marca();S.cores.splice(sel,1);tudo()};
+$('mais').onclick=()=>{marca();const [h,s,v]=paraHsv(S.cores[sel].h);S.cores.splice(sel+1,0,{h:deHsv((h+40)%360,Math.max(.35,s),Math.min(1,v+.15)),q:55});sel++;tudo()};
+$('desfaz').onclick=()=>{S=hist.pop();$('desfaz').disabled=!hist.length;tudo()};
+$('climas').onclick=e=>{const b=e.target.closest('button');if(!b)return;marca();const i=+b.dataset.i;S.cores=i<PRONTAS.length?monta(PRONTAS[i][1]):clona(minhas[i-PRONTAS.length]);sel=0;tudo()};
+$('sorteia').onclick=()=>{marca();const b=Math.random()*360,g=[28,70,150][Math.random()*3|0],n=4+(Math.random()*2|0);
+  S.cores=Array.from({length:n},(_,i)=>({h:deHsv((b+g*i/(n-1)*(i%2?1:-1)+720)%360,.5+Math.random()*.45,i===0?.16:.35+.65*i/(n-1)),q:55}));sel=0;tudo()};
+$('guarda').onclick=()=>{minhas.push(clona(S.cores));por('fluido-paletas',minhas);paletas();avisar('Paleta guardada neste aparelho')};
+$('apaga').onclick=e=>{minhas.splice(+e.target.dataset.i,1);por('fluido-paletas',minhas);paletas()};
+$('modos').onclick=e=>{const b=e.target.closest('button');if(b){marca();S.modo=+b.dataset.m;mostra()}};
+$('forma').onclick=()=>{marca();S.forma=Math.round(Math.random()*9900)/100;mostra()};
+
+/* ---------- projetor (2 monitores) ----------
+   A janela de controle manda ajustes + ponto do loop; a do projetor desenha sozinha e só se acerta por eles,
+   então continua rodando mesmo se a de controle fechar. */
+const canal=(()=>{try{return new BroadcastChannel('fluido-projetor')}catch{return null}})();
+let janela=null,vistoEm=-1e9,mandou=0;
+const projAberto=()=>performance.now()-vistoEm<2500;
+function enviar(m){const o=SAIDA?window.opener:janela;
+  if(canal&&location.protocol!=='file:')canal.postMessage(m);else try{o?.postMessage(m,'*')}catch{}}
+const estado=()=>({fluido:'estado',S,volta,tocando,em:Date.now()});
+function manda(){if(!SAIDA&&projAberto()&&!gravando&&!mandou)mandou=requestAnimationFrame(()=>{mandou=0;enviar(estado())})}
+function chegou(e){
+  const m=e.data;if(!m||e.origin!==location.origin&&e.origin!=='null')return;
+  if(SAIDA&&m.fluido==='estado'){
+    S=limpa(m.S);tocando=!!m.tocando;
+    const certo=(+m.volta||0)+(tocando?(Date.now()-m.em)/1000/S.loop:0),d=((certo-volta)%1+1.5)%1-.5;
+    volta=((volta+(Math.abs(d)>.01||!tocando?d:d*.15))%1+1)%1;
+  }
+  if(SAIDA&&m.fluido==='fecha')window.close();
+  if(!SAIDA&&m.fluido==='oi'){if(e.source)janela=e.source;const novo=!projAberto();vistoEm=performance.now();if(novo){botProj();if(!gravando)enviar(estado())}}
+  if(!SAIDA&&m.fluido==='tchau'){vistoEm=-1e9;botProj()}
+}
+if(canal)canal.onmessage=chegou;addEventListener('message',chegou);
+function botProj(){const s=projAberto();$('proj').setAttribute('aria-pressed',s);$('proj').textContent=s?'Fechar projetor':'Abrir no projetor'}
+$('proj').onclick=async()=>{
+  if(projAberto()){enviar({fluido:'fecha'});return}
+  let onde='width=1280,height=720';
+  try{ // Chrome/Edge: com permissão, já abre no outro monitor
+    if(window.screen.isExtended&&window.getScreenDetails){const d=await getScreenDetails(),o=d.screens.find(x=>x!==d.currentScreen);
+      if(o)onde=`left=${o.availLeft},top=${o.availTop},width=${o.availWidth},height=${o.availHeight}`}
+  }catch{}
+  janela=window.open(location.href.split('#')[0]+'#projetor','fluido-projetor','popup,'+onde);
+  if(!janela)avisar('O navegador bloqueou a janela. Libere os pop-ups deste site e clique de novo.');
+};
+setInterval(()=>{if(SAIDA)enviar({fluido:'oi'});else{botProj();manda()}},1000);
+
+/* ---------- palco ---------- */
+const botTocar=()=>$('tocar').textContent=tocando?'Pausar':'Tocar';
+$('tocar').onclick=()=>{tocando=!tocando;botTocar();manda()};
+const palco=$('stage');let tMexe;
+const mexeu=()=>{palco.classList.add('mexeu');clearTimeout(tMexe);tMexe=setTimeout(()=>palco.classList.remove('mexeu'),2200)};
+palco.addEventListener('pointermove',mexeu);palco.addEventListener('pointerdown',mexeu);
+function encher(sim){palco.classList.toggle('cheia',sim);$('cheia').textContent=sim?'Sair':'Tela cheia';if(sim)mexeu()}
+$('cheia').onclick=async()=>{const sim=!palco.classList.contains('cheia');encher(sim);
+  try{if(sim)await palco.requestFullscreen({navigationUI:'hide'});else if(document.fullscreenElement)await document.exitFullscreen()}catch{}};
+document.addEventListener('fullscreenchange',()=>{if(!SAIDA&&!document.fullscreenElement)encher(false)});
+addEventListener('keydown',e=>{if(SAIDA||/INPUT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='f')$('cheia').click();if(e.key==='Escape')encher(false)});
+
+/* ---------- levar ---------- */
+$('copia').onclick=async()=>{const t='Receita do fundo: '+JSON.stringify(S);$('receita').value=t;
+  try{await navigator.clipboard.writeText(t);avisar('Receita copiada')}catch{$('receita').hidden=false;$('receita').select();avisar('Copie o texto da receita abaixo')}};
+let video=null;
+const tipo=['video/mp4;codecs=avc1.640028','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>self.MediaRecorder?.isTypeSupported?.(t));
+const trava=sim=>{for(const b of document.querySelectorAll('#painel button,#painel input,#tocar'))if(sim){b.dataset.d=b.disabled?1:'';b.disabled=b.id!=='grava'}else b.disabled=!!b.dataset.d};
+if(!tipo||!tela.captureStream||!gl){$('grava').disabled=true;$('notaGrava').textContent='Este navegador não grava vídeo. Copie a receita para gerar o vídeo depois.'}
+$('grava').onclick=()=>{
+  if(gravando)return gravando.para();
+  $('salvar').hidden=true;video=null;tela.width=1920;tela.height=1080;
+  const partes=[],rec=new MediaRecorder(tela.captureStream(30),{mimeType:tipo,videoBitsPerSecond:16e6});
+  let inteiro=false;const t0=performance.now();
+  const rel=setInterval(()=>avisar(`Gravando: faltam ${Math.max(0,Math.ceil(S.loop-(performance.now()-t0)/1000))} s`,true),250);
+  const acaba=()=>{clearInterval(rel);gravando=null;if(rec.state!=='inactive')rec.stop()};
+  gravando={t0,v0:volta,fim(){inteiro=true;acaba()},para:acaba};
+  trava(true);$('grava').textContent='Cancelar';
+  rec.ondataavailable=e=>e.data.size&&partes.push(e.data);
+  rec.onerror=()=>{inteiro=false;acaba()};
+  rec.onstop=()=>{trava(false);$('grava').textContent='Gravar loop';
+    if(!inteiro)return avisar('Gravação cancelada');
+    video=new Blob(partes,{type:tipo.split(';')[0]});
+    $('salvar').hidden=false;$('salvar').textContent=`Baixar de novo (${(video.size/1e6).toFixed(0)} MB)`;baixar();avisar('Pronto! O vídeo foi para os downloads')};
+  rec.start(1000);
+};
+function baixar(){const a=document.createElement('a'),u=URL.createObjectURL(video);a.href=u;a.download='fundo-fluido.'+(video.type.includes('mp4')?'mp4':'webm');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}
+$('salvar').onclick=baixar;
+addEventListener('visibilitychange',()=>{if(document.hidden&&gravando)gravando.para()});
+
+tudo();botTocar();
+if(SAIDA){
+  document.title='Projetor';document.body.classList.add('saida');palco.classList.add('cheia');$('dica').hidden=false;mexeu();
+  const alterna=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen({navigationUI:'hide'});
+  palco.onclick=()=>{if(!document.fullscreenElement)alterna().catch(()=>{})};
+  palco.ondblclick=()=>{if(document.fullscreenElement)alterna().catch(()=>{})};
+  enviar({fluido:'oi'});addEventListener('pagehide',()=>enviar({fluido:'tchau'}));
+}
+}
+</script>
+</body>
+</html>
