@@ -4,7 +4,7 @@ Gerador de fundos animados de fluido, nuvem e tie-dye para projeção.
 
 **Abrir:** https://z3z0m.github.io/Background-fluid-generator/
 
-- Escolha de 2 a 6 cores, o desenho, a velocidade e o relevo, ao vivo.
+- Escolha o número de cores (2 a 8), cada cor, o desenho, a velocidade e o relevo, ao vivo.
 - **Abrir no projetor** mostra só o fluido numa segunda janela, sincronizada com os controles. Clique nela para tela cheia.
 - **Gravar loop** baixa um vídeo 1920×1080 que emenda sem corte.
 

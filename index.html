@@ -63,6 +63,8 @@ body.saida #painel,body.saida .sobre,body.saida #aviso{display:none}
 #tiras{display:flex;height:84px;border-radius:12px;overflow:hidden}
 #tiras button{border:0;border-radius:0;padding:0;min-width:34px;height:100%;position:relative}
 #tiras button[aria-pressed=true]::after{content:"";position:absolute;left:50%;bottom:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #000a}
+#numero{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px}
+#numero button{padding:0}
 #editor{display:grid;gap:12px}
 #sv{position:relative;height:150px;border-radius:12px;touch-action:none;cursor:crosshair;background:linear-gradient(#0000,#000),linear-gradient(90deg,#fff,#fff0),var(--h,#f00)}
 #sv i{position:absolute;width:26px;height:26px;margin:-13px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #000;pointer-events:none}
@@ -82,6 +84,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 </style>
 <section>
  <div class="cab"><h1>Cores do fluido</h1><div><button id="desfaz" disabled>Desfazer</button></div></div>
+ <div class="num"><span id="rotN">Número de cores</span><div id="numero" role="group" aria-labelledby="rotN"></div></div>
  <div id="tiras" role="group" aria-label="Toque numa cor para editar"></div>
  <div id="editor">
   <div id="sv" role="application" tabindex="0" aria-label="Saturação e claridade: use as setas"><i id="svp"></i></div>
@@ -124,7 +127,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 
 <script>
 {
-const $=i=>document.getElementById(i);
+const $=i=>document.getElementById(i), MIN=2, MAX=8;
 const PRONTAS=[
  ['Tie-dye',['#ff3d8b','#ff9a1f','#ffe14a','#16c7c0','#5a39e0']],
  ['Mar',['#04121f','#0b3b5c','#0f8a94','#7fd6cf']],
@@ -139,7 +142,7 @@ const clona=o=>JSON.parse(JSON.stringify(o));
 const valeHex=h=>/^#[0-9a-f]{6}$/i.test(h);
 function limpa(o){ // aceita só o que é válido (memória do navegador, receita antiga)
   const s=clona(inicial); if(!o||typeof o!=='object')return s;
-  const cs=(Array.isArray(o.cores)?o.cores:[]).filter(c=>c&&valeHex(c.h)).slice(0,6).map(c=>({h:c.h.toLowerCase(),q:Math.min(100,Math.max(10,+c.q||55))}));
+  const cs=(Array.isArray(o.cores)?o.cores:[]).filter(c=>c&&valeHex(c.h)).slice(0,MAX).map(c=>({h:c.h.toLowerCase(),q:Math.min(100,Math.max(10,+c.q||55))}));
   if(cs.length>1)s.cores=cs;
   for(const [k,,a,b] of AJ)if(Number.isFinite(o[k]))s[k]=Math.min(b,Math.max(a,o[k]));
   if([0,1,2].includes(o.modo))s.modo=o.modo;
@@ -161,12 +164,24 @@ function oklab(h){const [r,g,b]=rgb(h).map(v=>{v/=255;return v<=.04045?v/12.92:(
  const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
  return[.2104542553*l+.793617785*m-.0040720468*s,1.9779984951*l-2.428592205*m+.4505937099*s,.0259040371*l+.7827717662*m-.808675766*s]}
 
+const hexLab=([L,A,B])=>{const l=(L+.3963377774*A+.2158037573*B)**3,m=(L-.1055613458*A-.0638541728*B)**3,z=(L-.0894841775*A-1.291485548*B)**3;
+ return hx([4.0767416621*l-3.3077115913*m+.2309699292*z,-1.2684380046*l+2.6097574011*m-.3413193965*z,-.0041960863*l-.7034186147*m+1.707614701*z].map(v=>{v=Math.min(1,Math.max(0,v));return 255*(v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)}))};
+const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i])), meio=(a,b)=>a.map((v,i)=>(v+b[i])/2);
+/* a mesma paleta com n cores: faltou, cria o meio-termo no maior salto; sobrou, tira a que menos faz falta */
+function comN(cs,n){
+  const r=cs.map(c=>({h:c.h,q:c.q,l:oklab(c.h)}));
+  while(r.length<n){let k=1,m=-1;for(let i=1;i<r.length;i++){const d=dist(r[i-1].l,r[i].l);if(d>m){m=d;k=i}}
+    const l=meio(r[k-1].l,r[k].l);r.splice(k,0,{h:hexLab(l),q:Math.round((r[k-1].q+r[k].q)/2),l})}
+  while(r.length>n){let k=1,m=1e9;for(let i=1;i<r.length-1;i++){const d=dist(r[i].l,meio(r[i-1].l,r[i+1].l));if(d<m){m=d;k=i}}r.splice(k,1)}
+  return r.map(({h,q})=>({h,q}));
+}
+
 /* ---------- fluido ---------- */
 const VS=`#version 300 es
 in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FS=`#version 300 es
 precision highp float;
-uniform vec2 R;uniform float T,mist,zoom,borda,relevo,brilho,forma;uniform int modo,n;uniform vec3 C[6];uniform float Q[6];
+uniform vec2 R;uniform float T,mist,zoom,borda,relevo,brilho,forma;uniform int modo,n;uniform float nf;uniform vec3 C[8];uniform float Q[8];
 out vec4 o;
 const float TAU=6.2831853;
 vec2 flui(vec2 p,float w,int passos,float cresce){
@@ -185,8 +200,7 @@ float campo(vec2 p,int i){
   return sin(dot(p,vec2(cos(a),sin(a)))*1.15+k*2.1)+sin(dot(p,vec2(cos(b),sin(b)))*1.55+k*4.3+T*((i%2==0)?1.:-1.))*.75;
 }
 void main(){
-  vec2 u=(gl_FragCoord.xy-.5*R)/R.y, p=u*zoom; float luz=0.; vec2 q; float f[6];
-  float nf=float(n);
+  vec2 u=(gl_FragCoord.xy-.5*R)/R.y, p=u*zoom; float luz=0.; vec2 q; float f[8];
   if(modo==2){
     q=flui(p*.8,mist*.55,7,1.28)/.8;
     float r=length(q)/zoom, th=atan(q.y,q.x);
@@ -230,20 +244,23 @@ function ligar(){
 }
 let vista=null, volta=.12, tocando=!matchMedia('(prefers-reduced-motion:reduce)').matches, escala=1, gravando=null;
 const passo=(a,b,k)=>a+(b-a)*k;
-function alvo(){const c=S.cores;return{n:c.length,C:c.flatMap(x=>oklab(x.h)),Q:c.map(x=>(x.q/55)**2),a:[S.mistura,S.tamanho,S.borda,S.relevo,S.brilho]}}
+const cheio=(a,n)=>[...a,...Array(n-a.length).fill(0)];
+function alvo(){const c=S.cores;return{nf:[c.length],C:cheio(c.flatMap(x=>oklab(x.h)),MAX*3),Q:cheio(c.map(x=>(x.q/55)**2),MAX),a:[S.mistura,S.tamanho,S.borda,S.relevo,S.brilho]}}
 function pinta(){
   const a=alvo();
-  if(!vista||vista.n!==a.n||gravando)vista=a; // muda suave, sem pulo na projeção
-  else for(const k of['C','Q','a'])vista[k]=vista[k].map((v,i)=>passo(v,a[k][i],.18));
+  if(!vista||gravando)vista=a; // muda suave, sem pulo na projeção
+  else{
+    a.Q.forEach((q,i)=>{if(q&&vista.Q[i]<.002)for(let j=0;j<3;j++)vista.C[i*3+j]=a.C[i*3+j];else if(!q)for(let j=0;j<3;j++)a.C[i*3+j]=vista.C[i*3+j]}); // cor que entra já vem certa, a que sai só some
+    for(const k of['C','Q','a','nf'])vista[k]=vista[k].map((v,i)=>passo(v,a[k][i],.18));
+  }
   const [mi,ta,bo,re,br]=vista.a;
   gl.viewport(0,0,tela.width,tela.height);
   gl.uniform2f(U('R'),tela.width,tela.height);
   gl.uniform1f(U('T'),volta%1*Math.PI*2);
   gl.uniform1f(U('mist'),.15+mi/100*1.15);gl.uniform1f(U('zoom'),8.2-ta/100*6.4);
   gl.uniform1f(U('borda'),.9*Math.pow(14,bo/100));gl.uniform1f(U('relevo'),re/100*1.6);gl.uniform1f(U('brilho'),Math.pow(br/100,1.8));
-  gl.uniform1f(U('forma'),S.forma);gl.uniform1i(U('modo'),S.modo);gl.uniform1i(U('n'),vista.n);
-  const C=new Float32Array(18),Q=new Float32Array(6);C.set(vista.C);Q.set(vista.Q);
-  gl.uniform3fv(U('C[0]'),C);gl.uniform1fv(U('Q[0]'),Q);
+  gl.uniform1f(U('forma'),S.forma);gl.uniform1i(U('modo'),S.modo);gl.uniform1i(U('n'),vista.Q.findLastIndex(q=>q>.002)+1);gl.uniform1f(U('nf'),vista.nf[0]);
+  gl.uniform3fv(U('C[0]'),new Float32Array(vista.C));gl.uniform1fv(U('Q[0]'),new Float32Array(vista.Q));
   gl.drawArrays(gl.TRIANGLES,0,3);
 }
 function medir(){
@@ -277,6 +294,9 @@ let ultimaChave='';
 function marca(chave){ // um passo de desfazer por gesto
   if(chave&&chave===ultimaChave)return;ultimaChave=chave;hist.push(clona(S));if(hist.length>60)hist.shift();$('desfaz').disabled=false}
 addEventListener('pointerup',()=>ultimaChave='');addEventListener('keyup',()=>ultimaChave='');
+let base=null; // paleta de onde saem as outras quantidades: ir a 2 e voltar a 5 devolve as 5 de antes
+$('numero').innerHTML=Array.from({length:MAX-MIN+1},(_,i)=>`<button data-n="${i+MIN}">${i+MIN}</button>`).join('');
+$('numero').onclick=e=>{const b=e.target.closest('button');if(!b||+b.dataset.n===S.cores.length)return;marca();base??=clona(S.cores);const guarda=base;S.cores=comN(base,+b.dataset.n);tudo();base=guarda};
 function pegaCor(){hsv=paraHsv(S.cores[sel].h)}
 function tiras(){$('tiras').innerHTML=S.cores.map((c,i)=>`<button data-i="${i}" aria-label="Cor ${i+1}, ${c.h}" aria-pressed="${i===sel}" style="background:${c.h};flex:${c.q} 1 0"></button>`).join('')}
 function mostra(){
@@ -285,35 +305,36 @@ function mostra(){
   $('sv').style.setProperty('--h',deHsv(hsv[0],1,1));$('svp').style.left=hsv[1]*100+'%';$('svp').style.top=(1-hsv[2])*100+'%';$('svp').style.background=c.h;
   $('matiz').value=hsv[0];if(document.activeElement!==$('hex'))$('hex').value=c.h;$('hex').classList.remove('ruim');
   $('qtd').value=c.q;$('qtdV').textContent=c.q;
-  $('tira').disabled=S.cores.length<=2;$('mais').disabled=S.cores.length>=6;
+  for(const b of $('numero').children)b.setAttribute('aria-pressed',+b.dataset.n===S.cores.length);
+  $('tira').disabled=S.cores.length<=MIN;$('mais').disabled=S.cores.length>=MAX;
   for(const b of $('modos').children)b.setAttribute('aria-pressed',+b.dataset.m===S.modo);
   for(const [k,,,,f] of AJ){$('a-'+k).value=S[k];$('v-'+k).textContent=f(S[k])}
   por('fluido',S);manda();
 }
 function paletas(){
   const igual=cs=>cs.length===S.cores.length&&cs.every((h,i)=>h===S.cores[i].h);
-  const todas=[...PRONTAS.map(([n,c])=>[n,c]),...minhas.map((p,i)=>['Minha '+(i+1),p.map(c=>c.h)])];
+  const todas=[...PRONTAS.map(([n,c])=>[n,comN(monta(c),S.cores.length).map(x=>x.h)]),...minhas.map((p,i)=>['Minha '+(i+1),p.map(c=>c.h)])];
   $('climas').innerHTML=todas.map(([n,c],i)=>`<button data-i="${i}" aria-pressed="${igual(c)}"><span style="background:linear-gradient(90deg,${c.join(',')})"></span>${n}</button>`).join('');
   const m=minhas.findIndex(p=>igual(p.map(c=>c.h)));$('apaga').hidden=m<0;$('apaga').dataset.i=m;
 }
-const tudo=()=>{sel=Math.min(sel,S.cores.length-1);pegaCor();mostra();paletas()};
+const tudo=()=>{base=null;sel=Math.min(sel,S.cores.length-1);pegaCor();mostra();paletas()};
 $('ajustes').innerHTML=AJ.map(([k,n,a,b])=>`<label class="lin"><span>${n}</span><input type="range" id="a-${k}" min="${a}" max="${b}"><output id="v-${k}"></output></label>`).join('');
 for(const [k] of AJ)$('a-'+k).oninput=e=>{marca('a'+k);S[k]=+e.target.value;mostra()};
 $('tiras').onclick=e=>{const b=e.target.closest('button');if(b){sel=+b.dataset.i;pegaCor();mostra();$('tiras').children[sel].focus()}};
-const usaHsv=()=>{S.cores[sel].h=deHsv(...hsv);mostra();paletas()};
+const usaHsv=()=>{base=null;S.cores[sel].h=deHsv(...hsv);mostra();paletas()};
 const noSv=e=>{const r=$('sv').getBoundingClientRect(),l=v=>Math.min(1,Math.max(0,v));hsv[1]=l((e.clientX-r.left)/r.width);hsv[2]=1-l((e.clientY-r.top)/r.height);usaHsv()};
 $('sv').onpointerdown=e=>{marca('sv');$('sv').setPointerCapture(e.pointerId);noSv(e)};
 $('sv').onpointermove=e=>{if($('sv').hasPointerCapture(e.pointerId))noSv(e)};
 $('sv').onkeydown=e=>{const d={ArrowLeft:[1,-.02],ArrowRight:[1,.02],ArrowUp:[2,.02],ArrowDown:[2,-.02]}[e.key];if(!d)return;e.preventDefault();marca('svk');hsv[d[0]]=Math.min(1,Math.max(0,hsv[d[0]]+d[1]));usaHsv()};
 $('matiz').oninput=e=>{marca('m');hsv[0]=+e.target.value%360;if(hsv[1]<.05)hsv[1]=.7;if(hsv[2]<.05)hsv[2]=.6;usaHsv()};
-$('hex').oninput=e=>{let v=e.target.value.trim();if(v[0]!=='#')v='#'+v;const ok=valeHex(v);if(ok){marca('hex');S.cores[sel].h=v.toLowerCase();pegaCor();mostra();paletas()}$('hex').classList.toggle('ruim',!ok)};
+$('hex').oninput=e=>{let v=e.target.value.trim();if(v[0]!=='#')v='#'+v;const ok=valeHex(v);if(ok){marca('hex');base=null;S.cores[sel].h=v.toLowerCase();pegaCor();mostra();paletas()}$('hex').classList.toggle('ruim',!ok)};
 $('hex').onblur=()=>mostra();
-$('qtd').oninput=e=>{marca('q');S.cores[sel].q=+e.target.value;mostra()};
+$('qtd').oninput=e=>{marca('q');base=null;S.cores[sel].q=+e.target.value;mostra()};
 $('tira').onclick=()=>{marca();S.cores.splice(sel,1);tudo()};
 $('mais').onclick=()=>{marca();const [h,s,v]=paraHsv(S.cores[sel].h);S.cores.splice(sel+1,0,{h:deHsv((h+40)%360,Math.max(.35,s),Math.min(1,v+.15)),q:55});sel++;tudo()};
 $('desfaz').onclick=()=>{S=hist.pop();$('desfaz').disabled=!hist.length;tudo()};
-$('climas').onclick=e=>{const b=e.target.closest('button');if(!b)return;marca();const i=+b.dataset.i;S.cores=i<PRONTAS.length?monta(PRONTAS[i][1]):clona(minhas[i-PRONTAS.length]);sel=0;tudo()};
-$('sorteia').onclick=()=>{marca();const b=Math.random()*360,g=[28,70,150][Math.random()*3|0],n=4+(Math.random()*2|0);
+$('climas').onclick=e=>{const b=e.target.closest('button');if(!b)return;marca();const i=+b.dataset.i,p=i<PRONTAS.length?monta(PRONTAS[i][1]):null;S.cores=p?comN(p,S.cores.length):clona(minhas[i-PRONTAS.length]);sel=0;tudo();base=p};
+$('sorteia').onclick=()=>{marca();const b=Math.random()*360,g=[28,70,150][Math.random()*3|0],n=S.cores.length;
   S.cores=Array.from({length:n},(_,i)=>({h:deHsv((b+g*i/(n-1)*(i%2?1:-1)+720)%360,.5+Math.random()*.45,i===0?.16:.35+.65*i/(n-1)),q:55}));sel=0;tudo()};
 $('guarda').onclick=()=>{minhas.push(clona(S.cores));por('fluido-paletas',minhas);paletas();avisar('Paleta guardada neste aparelho')};
 $('apaga').onclick=e=>{minhas.splice(+e.target.dataset.i,1);por('fluido-paletas',minhas);paletas()};
